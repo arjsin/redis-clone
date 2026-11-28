@@ -6,7 +6,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::command;
-use crate::storage_async::StorageHandle;
+use crate::storage_actor::StorageHandle;
 
 /// How long to wait for active connections to finish before aborting them.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);

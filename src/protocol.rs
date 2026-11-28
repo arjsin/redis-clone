@@ -1,11 +1,63 @@
-use std::fmt::Write;
+use std::fmt::{self, Write};
 
-use anyhow::{Error, Result};
 use bytes::Bytes;
 use tokio_util::{
     bytes::{Buf, BytesMut},
     codec::{Decoder, Encoder},
 };
+
+#[derive(Debug)]
+pub enum ProtocolError {
+    Io(std::io::Error),
+    UnknownTypeByte(u8),
+    InvalidInteger,
+    InvalidUtf8,
+    InvalidLength(i64),
+    Encode(fmt::Error),
+}
+
+impl fmt::Display for ProtocolError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(err) => write!(f, "Protocol error: I/O error: {err}"),
+            Self::UnknownTypeByte(byte) => {
+                write!(f, "Protocol error: unknown type byte 0x{byte:02x}")
+            }
+            Self::InvalidInteger => f.write_str("Protocol error: invalid integer"),
+            Self::InvalidUtf8 => f.write_str("Protocol error: invalid UTF-8"),
+            Self::InvalidLength(len) => write!(f, "Protocol error: invalid length {len}"),
+            Self::Encode(_) => f.write_str("Protocol error: failed to encode response"),
+        }
+    }
+}
+
+impl std::error::Error for ProtocolError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(err) => Some(err),
+            Self::Encode(err) => Some(err),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for ProtocolError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err)
+    }
+}
+
+impl From<fmt::Error> for ProtocolError {
+    fn from(err: fmt::Error) -> Self {
+        Self::Encode(err)
+    }
+}
+
+impl From<ProtocolError> for Resp {
+    fn from(err: ProtocolError) -> Self {
+        Resp::SimpleError(format!("ERR {err}"))
+    }
+}
 
 #[derive(Debug)]
 pub enum Resp {
@@ -59,25 +111,26 @@ impl<'a> Cursor<'a> {
         Some(line)
     }
 
-    fn take_line_string(&mut self) -> Result<Option<String>, Error> {
+    fn take_line_string(&mut self) -> Result<Option<String>, ProtocolError> {
         let Some(line) = self.take_line() else {
             return Ok(None);
         };
 
         String::from_utf8(line.to_vec())
             .map(Some)
-            .map_err(Into::into)
+            .map_err(|_| ProtocolError::InvalidUtf8)
     }
 
-    fn take_line_i64(&mut self) -> Result<Option<i64>, Error> {
+    fn take_line_i64(&mut self) -> Result<Option<i64>, ProtocolError> {
         let Some(line) = self.take_line() else {
             return Ok(None);
         };
 
-        str::from_utf8(line)?
+        str::from_utf8(line)
+            .map_err(|_| ProtocolError::InvalidUtf8)?
             .parse::<i64>()
             .map(Some)
-            .map_err(Into::into)
+            .map_err(|_| ProtocolError::InvalidInteger)
     }
 
     fn take_bytes(&mut self, len: usize) -> Option<&'a [u8]> {
@@ -91,7 +144,7 @@ impl<'a> Cursor<'a> {
     }
 }
 
-fn decode_cursor(cursor: &mut Cursor) -> Result<Option<Resp>> {
+fn decode_cursor(cursor: &mut Cursor) -> Result<Option<Resp>, ProtocolError> {
     let Some(first_byte) = cursor.split_to(1) else {
         return Ok(None);
     };
@@ -125,13 +178,14 @@ fn decode_cursor(cursor: &mut Cursor) -> Result<Option<Resp>> {
             match len {
                 -1 => Ok(Some(Resp::Null)),
                 n if n >= 0 => {
-                    let Some(data) = cursor.take_bytes(usize::try_from(n)?) else {
+                    let len = usize::try_from(n).map_err(|_| ProtocolError::InvalidLength(n))?;
+                    let Some(data) = cursor.take_bytes(len) else {
                         return Ok(None);
                     };
                     let data = Bytes::copy_from_slice(data);
                     Ok(Some(Resp::BulkString(data)))
                 }
-                _ => anyhow::bail!("protocol error"),
+                n => Err(ProtocolError::InvalidLength(n)),
             }
         }
         // Arrays
@@ -151,18 +205,16 @@ fn decode_cursor(cursor: &mut Cursor) -> Result<Option<Resp>> {
                     }
                     Ok(Some(Resp::Array(array)))
                 }
-                _ => anyhow::bail!("protocol error"),
+                n => Err(ProtocolError::InvalidLength(n)),
             }
         }
-        _ => {
-            anyhow::bail!("protocol error: unknown type byte 0x{:02x}", first_byte[0])
-        }
+        byte => Err(ProtocolError::UnknownTypeByte(byte)),
     }
 }
 
 impl Decoder for RespCodec {
     type Item = Resp;
-    type Error = Error;
+    type Error = ProtocolError;
     fn decode(&mut self, src: &mut BytesMut) -> Result<Option<Self::Item>, Self::Error> {
         let mut cursor = Cursor::from_slice(src);
         let resp = decode_cursor(&mut cursor);
@@ -174,7 +226,7 @@ impl Decoder for RespCodec {
 }
 
 impl Encoder<Resp> for RespCodec {
-    type Error = Error;
+    type Error = ProtocolError;
     fn encode(&mut self, item: Resp, dst: &mut BytesMut) -> Result<(), Self::Error> {
         match item {
             Resp::SimpleString(s) => {

@@ -2,7 +2,7 @@ mod command;
 mod protocol;
 mod server;
 mod storage;
-mod storage_async;
+mod storage_actor;
 
 use server::Server;
 

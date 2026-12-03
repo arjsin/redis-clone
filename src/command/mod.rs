@@ -65,6 +65,7 @@ pub enum Command {
         key: Bytes,
         values: Vec<Bytes>,
     },
+    LLen(Bytes),
     LRange {
         key: Bytes,
         start: i64,
@@ -151,6 +152,12 @@ impl TryFrom<Resp> for Command {
                 args.finish()?;
                 Ok(Command::RPush { key, values })
             }
+            "llen" => {
+                let mut args = Args::new("llen", items);
+                let key = args.required()?;
+                args.finish()?;
+                Ok(Command::LLen(key))
+            }
             "lrange" => {
                 let mut args = Args::new("lrange", items);
                 let key = args.required()?;
@@ -188,6 +195,7 @@ impl Command {
             Command::RPush { key, values } => {
                 Ok(Resp::Integer(storage.rpush(key, values).await? as i64))
             }
+            Command::LLen(key) => Ok(Resp::Integer(storage.llen(key).await? as i64)),
             Command::LRange { key, start, stop } => Ok(Resp::Array(
                 storage
                     .lrange(key, start, stop)

@@ -62,6 +62,14 @@ impl Storage {
         }
     }
 
+    pub fn llen(&mut self, key: &[u8]) -> Result<usize, StorageError> {
+        match self.live(key).map(|entry| &entry.value) {
+            Some(Value::List(list)) => Ok(list.len()),
+            Some(_) => Err(StorageError::WrongType),
+            None => Ok(0),
+        }
+    }
+
     pub fn lrange(
         &mut self,
         key: &[u8],

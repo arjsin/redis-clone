@@ -50,6 +50,10 @@ impl StorageHandle {
         self.call(move |storage| storage.lpush(key, values)).await?
     }
 
+    pub async fn llen(&self, key: Bytes) -> Result<usize, StorageError> {
+        self.call(move |storage| storage.llen(&key)).await?
+    }
+
     pub async fn rpush(&self, key: Bytes, values: Vec<Bytes>) -> Result<usize, StorageError> {
         self.call(move |storage| storage.rpush(key, values)).await?
     }

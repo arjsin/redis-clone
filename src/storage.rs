@@ -93,6 +93,30 @@ impl Storage {
         }
     }
 
+    pub fn lpop(
+        &mut self,
+        key: &[u8],
+        count: Option<usize>,
+    ) -> Result<Option<Vec<Bytes>>, StorageError> {
+        let (popped, empty) = match self.live_mut(key) {
+            Some(Entry {
+                value: Value::List(list),
+                ..
+            }) => {
+                let count = count.unwrap_or(1).min(list.len());
+                let popped: Vec<Bytes> = list.drain(..count).collect();
+                (popped, list.is_empty())
+            }
+            Some(_) => return Err(StorageError::WrongType),
+            None => return Ok(None),
+        };
+
+        if empty {
+            self.0.remove(key);
+        }
+        Ok(Some(popped))
+    }
+
     pub fn lpush(&mut self, key: Bytes, values: Vec<Bytes>) -> Result<usize, StorageError> {
         self.push(key, values, Side::Front)
     }

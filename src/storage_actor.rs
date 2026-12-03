@@ -46,6 +46,14 @@ impl StorageHandle {
             .await
     }
 
+    pub async fn lpop(
+        &self,
+        key: Bytes,
+        count: Option<usize>,
+    ) -> Result<Option<Vec<Bytes>>, StorageError> {
+        self.call(move |storage| storage.lpop(&key, count)).await?
+    }
+
     pub async fn lpush(&self, key: Bytes, values: Vec<Bytes>) -> Result<usize, StorageError> {
         self.call(move |storage| storage.lpush(key, values)).await?
     }

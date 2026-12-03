@@ -11,6 +11,7 @@ pub enum CommandError {
     WrongArity(&'static str),
     InvalidArguments(&'static str),
     InvalidInteger,
+    InvalidPositiveInteger,
     Syntax,
     InvalidExpire(&'static str),
 }
@@ -29,6 +30,9 @@ impl fmt::Display for CommandError {
                 write!(f, "ERR invalid arguments for '{cmd}' command")
             }
             Self::InvalidInteger => f.write_str("ERR value is not an integer or out of range"),
+            Self::InvalidPositiveInteger => {
+                f.write_str("ERR value is out of range, must be positive")
+            }
             Self::Syntax => f.write_str("ERR syntax error"),
             Self::InvalidExpire(cmd) => {
                 write!(f, "ERR invalid expire time in '{cmd}' command")

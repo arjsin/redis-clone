@@ -57,6 +57,10 @@ pub enum Command {
         expire_in: Option<Duration>,
     },
     Get(Bytes),
+    LPop {
+        key: Bytes,
+        count: Option<usize>,
+    },
     LPush {
         key: Bytes,
         values: Vec<Bytes>,
@@ -132,6 +136,19 @@ impl TryFrom<Resp> for Command {
                 args.finish()?;
                 Ok(Command::Get(key))
             }
+            "lpop" => {
+                let mut args = Args::new("lpop", items);
+                let key = args.required()?;
+                let count: Option<i64> = args.optional()?;
+                args.finish()?;
+                let count = match count {
+                    Some(count) => Some(
+                        usize::try_from(count).map_err(|_| CommandError::InvalidPositiveInteger)?,
+                    ),
+                    None => None,
+                };
+                Ok(Command::LPop { key, count })
+            }
             "lpush" => {
                 let mut args = Args::new("lpush", items);
                 let key = args.required()?;
@@ -189,6 +206,21 @@ impl Command {
                 Some(value) => Resp::BulkString(value),
                 None => Resp::Null,
             }),
+            Command::LPop { key, count } => {
+                let popped = storage.lpop(key, count).await?;
+                match count {
+                    None => Ok(match popped.and_then(|values| values.into_iter().next()) {
+                        Some(value) => Resp::BulkString(value),
+                        None => Resp::Null,
+                    }),
+                    Some(_) => Ok(match popped {
+                        Some(values) => {
+                            Resp::Array(values.into_iter().map(Resp::BulkString).collect())
+                        }
+                        None => Resp::NullArray,
+                    }),
+                }
+            }
             Command::LPush { key, values } => {
                 Ok(Resp::Integer(storage.lpush(key, values).await? as i64))
             }

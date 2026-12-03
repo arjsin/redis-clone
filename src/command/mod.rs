@@ -57,6 +57,10 @@ pub enum Command {
         expire_in: Option<Duration>,
     },
     Get(Bytes),
+    LPush {
+        key: Bytes,
+        values: Vec<Bytes>,
+    },
     RPush {
         key: Bytes,
         values: Vec<Bytes>,
@@ -127,6 +131,16 @@ impl TryFrom<Resp> for Command {
                 args.finish()?;
                 Ok(Command::Get(key))
             }
+            "lpush" => {
+                let mut args = Args::new("lpush", items);
+                let key = args.required()?;
+                let values: Vec<Bytes> = args.remaining()?;
+                if values.is_empty() {
+                    return Err(CommandError::WrongArity("lpush"));
+                }
+                args.finish()?;
+                Ok(Command::LPush { key, values })
+            }
             "rpush" => {
                 let mut args = Args::new("rpush", items);
                 let key = args.required()?;
@@ -168,6 +182,9 @@ impl Command {
                 Some(value) => Resp::BulkString(value),
                 None => Resp::Null,
             }),
+            Command::LPush { key, values } => {
+                Ok(Resp::Integer(storage.lpush(key, values).await? as i64))
+            }
             Command::RPush { key, values } => {
                 Ok(Resp::Integer(storage.rpush(key, values).await? as i64))
             }

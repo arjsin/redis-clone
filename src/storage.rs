@@ -19,6 +19,11 @@ pub enum Value {
     List(VecDeque<Bytes>),
 }
 
+enum Side {
+    Front,
+    Back,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageError {
     WrongType,
@@ -80,18 +85,27 @@ impl Storage {
         }
     }
 
+    pub fn lpush(&mut self, key: Bytes, values: Vec<Bytes>) -> Result<usize, StorageError> {
+        self.push(key, values, Side::Front)
+    }
+
     pub fn rpush(&mut self, key: Bytes, values: Vec<Bytes>) -> Result<usize, StorageError> {
+        self.push(key, values, Side::Back)
+    }
+
+    fn push(&mut self, key: Bytes, values: Vec<Bytes>, side: Side) -> Result<usize, StorageError> {
         match self.live_mut(&key) {
             Some(Entry {
                 value: Value::List(list),
                 ..
             }) => {
-                list.extend(values);
+                push_values(list, values, side);
                 Ok(list.len())
             }
             Some(_) => Err(StorageError::WrongType),
             None => {
-                let list: VecDeque<Bytes> = values.into_iter().collect();
+                let mut list = VecDeque::with_capacity(values.len());
+                push_values(&mut list, values, side);
                 let len = list.len();
                 self.0.insert(
                     key,
@@ -126,6 +140,17 @@ impl Storage {
         if expired {
             self.0.remove(key);
         }
+    }
+}
+
+fn push_values(list: &mut VecDeque<Bytes>, values: Vec<Bytes>, side: Side) {
+    match side {
+        Side::Front => {
+            for value in values {
+                list.push_front(value);
+            }
+        }
+        Side::Back => list.extend(values),
     }
 }
 
